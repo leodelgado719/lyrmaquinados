@@ -1,0 +1,787 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { 
+  Select, 
+  SelectContent, 
+  SelectItem, 
+  SelectTrigger, 
+  SelectValue 
+} from "@/components/ui/select";
+import { 
+  Table, 
+  TableBody, 
+  TableCell, 
+  TableHead, 
+  TableHeader, 
+  TableRow 
+} from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Eye, EyeOff, User, Lock, Users, Key, Plus, Calendar, Check } from "lucide-react";
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
+
+// Types
+type User = {
+  id: string;
+  username: string;
+  password: string;
+  role: 'client' | 'admin';
+  createdAt: string;
+};
+
+type Piece = {
+  id: string;
+  name: string;
+  clientId: string;
+  clientName: string;
+  status: 'pending' | 'in-progress' | 'completed';
+  progress: number;
+  deadline: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type AuthState = {
+  isAuthenticated: boolean;
+  user: User | null;
+};
+
+// Mock database
+const mockDatabase = {
+  users: [
+    {
+      id: "1",
+      username: "admin",
+      password: "admin",
+      role: "admin",
+      createdAt: "2024-01-01"
+    },
+    {
+      id: "2",
+      username: "cliente1",
+      password: "password123",
+      role: "client",
+      createdAt: "2024-01-15"
+    },
+    {
+      id: "3",
+      username: "cliente2",
+      password: "securepass456",
+      role: "client",
+      createdAt: "2024-01-20"
+    }
+  ] as User[],
+  
+  pieces: [
+    {
+      id: "P001",
+      name: "Eje de transmisión",
+      clientId: "2",
+      clientName: "Industrias Metalúrgicas S.A.",
+      status: "in-progress",
+      progress: 65,
+      deadline: "2024-03-15",
+      createdAt: "2024-02-01",
+      updatedAt: "2024-02-20"
+    },
+    {
+      id: "P002",
+      name: "Buje de bronce",
+      clientId: "2",
+      clientName: "Industrias Metalúrgicas S.A.",
+      status: "pending",
+      progress: 0,
+      deadline: "2024-03-30",
+      createdAt: "2024-02-10",
+      updatedAt: "2024-02-10"
+    },
+    {
+      id: "P003",
+      name: "Engranaje helicoidal",
+      clientId: "3",
+      clientName: "Maquinados Especializados S.A.",
+      status: "completed",
+      progress: 100,
+      deadline: "2024-02-28",
+      createdAt: "2024-01-15",
+      updatedAt: "2024-02-25"
+    }
+  ] as Piece[]
+};
+
+export default function ManufacturingTracker() {
+  // Authentication state
+  const [authState, setAuthState] = useState<AuthState>({
+    isAuthenticated: false,
+    user: null
+  });
+  
+  // Login form state
+  const [loginForm, setLoginForm] = useState({
+    username: "",
+    password: "",
+    role: "client" as "client" | "admin"
+  });
+  
+  // New piece form state
+  const [newPiece, setNewPiece] = useState({
+    name: "",
+    clientId: "",
+    deadline: ""
+  });
+  
+  // Progress update state
+  const [progressUpdate, setProgressUpdate] = useState({
+    pieceId: "",
+    progress: 0
+  });
+  
+  // UI state
+  const [showPassword, setShowPassword] = useState(false);
+  const [users] = useState<User[]>(mockDatabase.users);
+  const [pieces, setPieces] = useState<Piece[]>(mockDatabase.pieces);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [showAddPieceForm, setShowAddPieceForm] = useState(false);
+  const [showUpdateProgressForm, setShowUpdateProgressForm] = useState(false);
+
+  // Check if user is already logged in
+  useEffect(() => {
+    const storedAuth = localStorage.getItem("authState");
+    if (storedAuth) {
+      try {
+        const parsedAuth = JSON.parse(storedAuth);
+        if (parsedAuth.isAuthenticated && parsedAuth.user) {
+          setAuthState(parsedAuth);
+        }
+      } catch (e) {
+        console.error("Error parsing auth state", e);
+      }
+    }
+  }, []);
+
+  // Save auth state to localStorage
+  const saveAuthState = (state: AuthState) => {
+    setAuthState(state);
+    localStorage.setItem("authState", JSON.stringify(state));
+  };
+
+  // Handle login
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    
+    const user = users.find(
+      u => u.username === loginForm.username && 
+           u.password === loginForm.password && 
+           u.role === loginForm.role
+    );
+    
+    if (user) {
+      saveAuthState({
+        isAuthenticated: true,
+        user
+      });
+    } else {
+      setError("Credenciales inválidas. Por favor intente de nuevo.");
+    }
+  };
+
+  // Handle logout
+  const handleLogout = () => {
+    saveAuthState({
+      isAuthenticated: false,
+      user: null
+    });
+  };
+
+  // Handle adding a new piece
+  const handleAddPiece = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    
+    if (!newPiece.name || !newPiece.clientId || !newPiece.deadline) {
+      setError("Todos los campos son requeridos");
+      return;
+    }
+    
+    const client = users.find(u => u.id === newPiece.clientId);
+    if (!client) {
+      setError("Cliente no encontrado");
+      return;
+    }
+    
+    const newPieceObj: Piece = {
+      id: `P${String(mockDatabase.pieces.length + 1).padStart(3, '0')}`,
+      name: newPiece.name,
+      clientId: newPiece.clientId,
+      clientName: client.username,
+      status: "pending",
+      progress: 0,
+      deadline: newPiece.deadline,
+      createdAt: new Date().toISOString().split('T')[0],
+      updatedAt: new Date().toISOString().split('T')[0]
+    };
+    
+    const updatedPieces = [...pieces, newPieceObj];
+    setPieces(updatedPieces);
+    mockDatabase.pieces = updatedPieces;
+    
+    setSuccess("Pieza agregada exitosamente");
+    setNewPiece({ name: "", clientId: "", deadline: "" });
+    setShowAddPieceForm(false);
+  };
+
+  // Handle progress update
+  const handleUpdateProgress = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    
+    if (!progressUpdate.pieceId || progressUpdate.progress < 0 || progressUpdate.progress > 100) {
+      setError("Progreso debe estar entre 0 y 100");
+      return;
+    }
+    
+    const updatedPieces = pieces.map(piece => {
+      if (piece.id === progressUpdate.pieceId) {
+        let status: 'pending' | 'in-progress' | 'completed' = 'pending';
+        if (progressUpdate.progress > 0 && progressUpdate.progress < 100) {
+          status = 'in-progress';
+        } else if (progressUpdate.progress === 100) {
+          status = 'completed';
+        }
+        
+        return {
+          ...piece,
+          progress: progressUpdate.progress,
+          status,
+          updatedAt: new Date().toISOString().split('T')[0]
+        };
+      }
+      return piece;
+    });
+    
+    setPieces(updatedPieces);
+    mockDatabase.pieces = updatedPieces;
+    
+    setSuccess("Progreso actualizado exitosamente");
+    setProgressUpdate({ pieceId: "", progress: 0 });
+    setShowUpdateProgressForm(false);
+  };
+
+  // Get pieces for current client
+  const getClientPieces = () => {
+    if (!authState.user) return [];
+    return pieces.filter(piece => piece.clientId === authState.user?.id);
+  };
+
+  // Format date
+  const formatDate = (dateString: string) => {
+    return format(new Date(dateString), "dd MMM yyyy", { locale: es });
+  };
+
+  // Get status color
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case 'completed': return 'bg-green-500';
+      case 'in-progress': return 'bg-blue-500';
+      case 'pending': return 'bg-gray-300';
+      default: return 'bg-gray-300';
+    }
+  };
+
+  // Get status text
+  const getStatusText = (status: string) => {
+    switch (status) {
+      case 'completed': return 'Completado';
+      case 'in-progress': return 'En Progreso';
+      case 'pending': return 'Pendiente';
+      default: return status;
+    }
+  };
+
+  // Render login screen
+  if (!authState.isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
+        <Card className="w-full max-w-md">
+          <CardHeader className="text-center">
+            <CardTitle className="text-2xl font-bold text-gray-800">Sistema Lyr Maquinados</CardTitle>
+            <CardDescription>Ingrese sus credenciales para continuar</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="username">Nombre de Usuario</Label>
+                <div className="relative">
+                  <User className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                  <Input
+                    id="username"
+                    placeholder="Ingrese su nombre de usuario"
+                    value={loginForm.username}
+                    onChange={(e) => setLoginForm({...loginForm, username: e.target.value})}
+                    className="pl-10"
+                    required
+                  />
+                </div>
+              </div>
+              
+              <div className="space-y-2">
+                <Label htmlFor="password">Contraseña</Label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Ingrese su contraseña"
+                    value={loginForm.password}
+                    onChange={(e) => setLoginForm({...loginForm, password: e.target.value})}
+                    className="pl-10 pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-3 text-gray-400 hover:text-gray-600"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              
+              <div className="space-y-2">
+                <Label htmlFor="role">Tipo de Usuario</Label>
+                <Select 
+                  value={loginForm.role} 
+                  onValueChange={(value: "client" | "admin") => setLoginForm({...loginForm, role: value})}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccione un rol" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="client">Cliente</SelectItem>
+                    <SelectItem value="admin">Administrador</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              
+              {error && (
+                <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+                  {error}
+                </div>
+              )}
+              
+              <Button type="submit" className="w-full">
+                Iniciar Sesión
+              </Button>
+            </form>
+            
+            <div className="mt-6 text-center text-sm text-gray-500">
+              <p>Demo: admin / admin (Administrador)</p>
+              <p>Demo: cliente1 / password123 (Cliente)</p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // Render authenticated interface
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* Header */}
+      <header className="bg-white shadow">
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 flex justify-between items-center">
+          <h1 className="text-2xl font-bold text-gray-900">Sistema Lyr Maquinados</h1>
+          <div className="flex items-center gap-4">
+            <Badge variant={authState.user?.role === "admin" ? "default" : "secondary"}>
+              {authState.user?.role === "admin" ? "Administrador" : "Cliente"}
+            </Badge>
+            <span className="text-gray-700">{authState.user?.username}</span>
+            <Button variant="outline" onClick={handleLogout}>
+              Cerrar Sesión
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        {authState.user?.role === "admin" ? (
+          // Admin Interface
+          <Tabs defaultValue="dashboard" className="space-y-6">
+            <TabsList>
+              <TabsTrigger value="dashboard">Panel de Control</TabsTrigger>
+              <TabsTrigger value="pieces">Gestión de Piezas</TabsTrigger>
+            </TabsList>
+            
+            <TabsContent value="dashboard" className="space-y-6">
+              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium">Total de Piezas</CardTitle>
+                    <Users className="h-4 w-4 text-muted-foreground" />
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold">{pieces.length}</div>
+                    <p className="text-xs text-muted-foreground">Piezas registradas</p>
+                  </CardContent>
+                </Card>
+                
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium">En Progreso</CardTitle>
+                    <Users className="h-4 w-4 text-muted-foreground" />
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold">
+                      {pieces.filter(p => p.status === "in-progress").length}
+                    </div>
+                    <p className="text-xs text-muted-foreground">Piezas en proceso</p>
+                  </CardContent>
+                </Card>
+                
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium">Completadas</CardTitle>
+                    <Key className="h-4 w-4 text-muted-foreground" />
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold">
+                      {pieces.filter(p => p.status === "completed").length}
+                    </div>
+                    <p className="text-xs text-muted-foreground">Piezas finalizadas</p>
+                  </CardContent>
+                </Card>
+              </div>
+              
+              <Card>
+                <CardHeader>
+                  <CardTitle>Últimas Piezas Registradas</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>ID</TableHead>
+                        <TableHead>Nombre</TableHead>
+                        <TableHead>Cliente</TableHead>
+                        <TableHead>Estado</TableHead>
+                        <TableHead>Progreso</TableHead>
+                        <TableHead>Fecha Límite</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pieces.slice(-5).map((piece) => (
+                        <TableRow key={piece.id}>
+                          <TableCell className="font-medium">{piece.id}</TableCell>
+                          <TableCell>{piece.name}</TableCell>
+                          <TableCell>{piece.clientName}</TableCell>
+                          <TableCell>
+                            <Badge variant="secondary" className={getStatusColor(piece.status)}>
+                              {getStatusText(piece.status)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <div className="h-2 w-24 rounded-full bg-gray-200">
+                                <div 
+                                  className={`h-2 rounded-full ${getStatusColor(piece.status)}`}
+                                  style={{ width: `${piece.progress}%` }}
+                                ></div>
+                              </div>
+                              <span>{piece.progress}%</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>{formatDate(piece.deadline)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            </TabsContent>
+            
+            <TabsContent value="pieces">
+              <div className="space-y-6">
+                <div className="flex justify-between">
+                  <h2 className="text-2xl font-bold">Gestión de Piezas</h2>
+                  <Button onClick={() => setShowAddPieceForm(true)}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Agregar Pieza
+                  </Button>
+                </div>
+                
+                {/* Add Piece Form */}
+                {showAddPieceForm && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Agregar Nueva Pieza</CardTitle>
+                      <CardDescription>
+                        Registre una nueva pieza para un cliente
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleAddPiece} className="space-y-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="piece-name">Nombre de la Pieza</Label>
+                          <Input
+                            id="piece-name"
+                            placeholder="Ingrese nombre de la pieza"
+                            value={newPiece.name}
+                            onChange={(e) => setNewPiece({...newPiece, name: e.target.value})}
+                            required
+                          />
+                        </div>
+                        
+                        <div className="space-y-2">
+                          <Label htmlFor="client">Cliente</Label>
+                          <Select 
+                            value={newPiece.clientId} 
+                            onValueChange={(value) => setNewPiece({...newPiece, clientId: value})}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Seleccione un cliente" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {users
+                                .filter(u => u.role === "client")
+                                .map(client => (
+                                  <SelectItem key={client.id} value={client.id}>
+                                    {client.username}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        
+                        <div className="space-y-2">
+                          <Label htmlFor="deadline">Fecha Compromiso</Label>
+                          <div className="relative">
+                            <Calendar className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                            <Input
+                              id="deadline"
+                              type="date"
+                              value={newPiece.deadline}
+                              onChange={(e) => setNewPiece({...newPiece, deadline: e.target.value})}
+                              className="pl-10"
+                              required
+                            />
+                          </div>
+                        </div>
+                        
+                        {error && (
+                          <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+                            {error}
+                          </div>
+                        )}
+                        
+                        {success && (
+                          <div className="rounded-md bg-green-50 p-3 text-sm text-green-700">
+                            {success}
+                          </div>
+                        )}
+                        
+                        <div className="flex justify-end gap-2">
+                          <Button type="button" variant="outline" onClick={() => setShowAddPieceForm(false)}>
+                            Cancelar
+                          </Button>
+                          <Button type="submit">
+                            Agregar Pieza
+                          </Button>
+                        </div>
+                      </form>
+                    </CardContent>
+                  </Card>
+                )}
+                
+                {/* Update Progress Form */}
+                {showUpdateProgressForm && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Actualizar Progreso</CardTitle>
+                      <CardDescription>
+                        Actualice el progreso de la pieza seleccionada
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleUpdateProgress} className="space-y-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="progress">Progreso (%)</Label>
+                          <Input
+                            id="progress"
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={progressUpdate.progress}
+                            onChange={(e) => setProgressUpdate({...progressUpdate, progress: parseInt(e.target.value) || 0})}
+                            required
+                          />
+                        </div>
+                        
+                        {error && (
+                          <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+                            {error}
+                          </div>
+                        )}
+                        
+                        {success && (
+                          <div className="rounded-md bg-green-50 p-3 text-sm text-green-700">
+                            {success}
+                          </div>
+                        )}
+                        
+                        <div className="flex justify-end gap-2">
+                          <Button type="button" variant="outline" onClick={() => setShowUpdateProgressForm(false)}>
+                            Cancelar
+                          </Button>
+                          <Button type="submit">
+                            Guardar Cambios
+                          </Button>
+                        </div>
+                      </form>
+                    </CardContent>
+                  </Card>
+                )}
+                
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Piezas Registradas</CardTitle>
+                    <CardDescription>
+                      Gestione las piezas y su progreso
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>ID</TableHead>
+                          <TableHead>Nombre</TableHead>
+                          <TableHead>Cliente</TableHead>
+                          <TableHead>Estado</TableHead>
+                          <TableHead>Progreso</TableHead>
+                          <TableHead>Fecha Límite</TableHead>
+                          <TableHead>Acciones</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {pieces.map((piece) => (
+                          <TableRow key={piece.id}>
+                            <TableCell className="font-medium">{piece.id}</TableCell>
+                            <TableCell>{piece.name}</TableCell>
+                            <TableCell>{piece.clientName}</TableCell>
+                            <TableCell>
+                              <Badge variant="secondary" className={getStatusColor(piece.status)}>
+                                {getStatusText(piece.status)}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <div className="h-2 w-24 rounded-full bg-gray-200">
+                                  <div 
+                                    className={`h-2 rounded-full ${getStatusColor(piece.status)}`}
+                                    style={{ width: `${piece.progress}%` }}
+                                  ></div>
+                                </div>
+                                <span>{piece.progress}%</span>
+                              </div>
+                            </TableCell>
+                            <TableCell>{formatDate(piece.deadline)}</TableCell>
+                            <TableCell>
+                              <Button 
+                                variant="outline" 
+                                size="sm"
+                                onClick={() => {
+                                  setProgressUpdate({ pieceId: piece.id, progress: piece.progress });
+                                  setShowUpdateProgressForm(true);
+                                }}
+                              >
+                                Actualizar
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              </div>
+            </TabsContent>
+          </Tabs>
+        ) : (
+          // Client Interface
+          <div className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Bienvenido, {authState.user?.username}</CardTitle>
+                <CardDescription>
+                  Seguimiento de sus piezas en proceso
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {getClientPieces().length > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>ID</TableHead>
+                        <TableHead>Nombre</TableHead>
+                        <TableHead>Estado</TableHead>
+                        <TableHead>Progreso</TableHead>
+                        <TableHead>Fecha Límite</TableHead>
+                        <TableHead>Última Actualización</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {getClientPieces().map((piece) => (
+                        <TableRow key={piece.id}>
+                          <TableCell className="font-medium">{piece.id}</TableCell>
+                          <TableCell>{piece.name}</TableCell>
+                          <TableCell>
+                            <Badge variant="secondary" className={getStatusColor(piece.status)}>
+                              {getStatusText(piece.status)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <div className="h-2 w-24 rounded-full bg-gray-200">
+                                <div 
+                                  className={`h-2 rounded-full ${getStatusColor(piece.status)}`}
+                                  style={{ width: `${piece.progress}%` }}
+                                ></div>
+                              </div>
+                              <span>{piece.progress}%</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>{formatDate(piece.deadline)}</TableCell>
+                          <TableCell>{formatDate(piece.updatedAt)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <div className="text-center py-12">
+                    <Users className="mx-auto h-12 w-12 text-gray-400" />
+                    <h3 className="mt-2 text-sm font-medium text-gray-900">No hay piezas registradas</h3>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Aún no se han registrado piezas para su cuenta.
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+Share
+Refresh
+C
